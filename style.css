@@ -334,3 +334,32 @@ body.is-touch .spectate { bottom: 210px; }
   .touch-kinds { bottom: 230px; }
   body.is-touch .hud-bottom { top: 68px; }
 }
+
+/* gun / build mode */
+html, body { touch-action: manipulation; }
+.weapon-panel {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 7px 18px; border-radius: 12px; min-width: 148px;
+  background: rgba(10, 14, 24, 0.72); border: 1px solid rgba(255, 255, 255, 0.14);
+  text-align: center;
+}
+.weapon-panel .wp-mode { font-size: 15px; font-weight: 900; letter-spacing: 2px; color: #ffcf5c; }
+.weapon-panel .wp-line { font-size: 11px; font-weight: 600; color: var(--dim); }
+.weapon-panel.build { border-color: rgba(74, 216, 255, 0.55); background: rgba(8, 26, 36, 0.8); }
+.weapon-panel.build .wp-mode { color: var(--accent-2); }
+body.is-touch .weapon-panel { top: auto; bottom: 16px; }
+body.is-touch .weapon-panel .wp-mode { font-size: 17px; }
+
+.fire-flash {
+  position: absolute; inset: 0; opacity: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 58%, rgba(255, 232, 168, 0.6), rgba(255, 160, 60, 0.18) 34%, transparent 55%);
+}
+.fire-flash.on { animation: fireflash 0.13s ease-out; }
+@keyframes fireflash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+.crosshair { transition: transform 0.09s ease; }
+.crosshair.kick { transform: translate(-50%, -50%) scale(1.45); }
+body.build-mode .crosshair { display: none; }
+body.build-mode .tbtn.fire { background: rgba(74, 216, 255, 0.82); color: #04121a; }
+.tbtn.build.on { background: rgba(74, 216, 255, 0.85); border-color: transparent; color: #04121a; }
