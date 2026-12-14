@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d1830" />
+    <link rel="icon" href="data:," />
+    <title>Last Fort - battle royale</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas" class="hidden"></canvas>
+
+    <!-- ============ MAIN MENU ============ -->
+    <section id="screen-menu" class="screen menu-screen">
+      <div class="menu-clouds" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="menu-wrap">
+        <header class="brand">
+          <div class="brand-mark">LF</div>
+          <h1 class="logo">LAST<span>FORT</span></h1>
+          <p class="tagline">Drop in. Build fast. Be the last one standing.</p>
+          <div class="season-chip">SEASON 1 · STORM FRONT</div>
+        </header>
+
+        <div class="panel menu-panel">
+          <label class="field">
+            <span>Your name</span>
+            <input id="name-input" maxlength="14" placeholder="Player" autocomplete="off" />
+          </label>
+          <button id="btn-create" class="btn primary wide big">
+            <span>Play now</span>
+            <small>Create a room</small>
+          </button>
+          <div class="join-row">
+            <input id="code-input" maxlength="4" placeholder="ROOM CODE" autocomplete="off" />
+            <button id="btn-join" class="btn accent">Join</button>
+          </div>
+          <div class="menu-actions">
+            <button id="btn-settings" class="btn ghost">Settings</button>
+            <button id="btn-help" class="btn ghost">How to play</button>
+          </div>
+          <div class="lan">
+            <div class="lan-head">
+              <h3>Open rooms</h3>
+              <button id="btn-refresh" class="btn tiny">Refresh</button>
+            </div>
+            <ul id="lan-list" class="lan-list"></ul>
+            <p id="lan-hint" class="hint"></p>
+          </div>
+          <p id="menu-error" class="error"></p>
+        </div>
+        <ul class="feature-strip">
+          <li><b>12</b> players</li>
+          <li><b>4</b> build pieces</li>
+          <li><b>3</b> materials</li>
+          <li><b>1</b> winner</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ LOBBY ============ -->
+    <section id="screen-lobby" class="screen hidden">
+      <div class="lobby-wrap">
+        <header class="lobby-top">
+          <div class="lobby-code">
+            <p class="label">Room code</p>
+            <div id="room-code" class="code">----</div>
+          </div>
+          <div class="invite">
+            <p class="label">Invite link</p>
+            <div class="copy-row">
+              <input id="invite-link" readonly />
+              <button id="btn-copy" class="btn tiny accent">Copy</button>
+            </div>
+          </div>
+          <button id="btn-leave" class="btn ghost leave-lobby">Leave</button>
+        </header>
+
+        <div class="panel lobby-panel">
+          <div class="lobby-head-row">
+            <h2>Squad</h2>
+            <span class="pill small"><i class="dot-live"></i> Lobby</span>
+          </div>
+          <ul id="lobby-players" class="players"></ul>
+          <div class="lobby-foot">
+            <label class="field small" id="bots-field">
+              <span>Practice bots</span>
+              <select id="bots-select">
+                <option value="0">0</option>
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="5">5</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+            <p class="hint" id="lobby-hint"></p>
+          </div>
+          <div class="row">
+            <button id="btn-ready" class="btn">Ready</button>
+            <button id="btn-start" class="btn primary">Start match</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ GAME ============ -->
+    <section id="screen-game" class="hidden">
+      <div id="hud">
+        <div class="hud-topleft">
+          <div class="pill players-pill">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0Z" /></svg>
+            <b id="alive-count">1</b><span>players left</span>
+          </div>
+          <ul id="kill-feed" class="kill-feed"></ul>
+        </div>
+
+        <div class="hud-topright">
+          <div class="minimap-card">
+            <canvas id="minimap" width="176" height="176"></canvas>
+            <span class="mini-n">N</span>
+            <span class="mini-brand">LAST FORT</span>
+          </div>
+          <div id="storm-card" class="storm-card">
+            <div class="storm-icon" aria-hidden="true"></div>
+            <div class="storm-text">
+              <span id="storm-phase">Storm closes in</span>
+              <b id="storm-info">--</b>
+            </div>
+          </div>
+          <button id="btn-pause" class="btn tiny icon-btn" aria-label="Pause">II</button>
+        </div>
+
+        <div class="hud-mats">
+          <div class="mat-chip" data-mat="wood">
+            <i class="mat-dot wood"></i><b id="wood-text">200</b><span>Wood</span>
+          </div>
+          <div class="mat-chip" data-mat="stone">
+            <i class="mat-dot stone"></i><b id="stone-text">140</b><span>Stone</span>
+          </div>
+          <div class="mat-chip" data-mat="metal">
+            <i class="mat-dot metal"></i><b id="metal-text">100</b><span>Metal</span>
+          </div>
+        </div>
+
+        <div class="hud-bottomleft">
+          <div class="vitals">
+            <div class="vital shield-vital">
+              <svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5Z" /></svg>
+              <div class="vital-bar"><div id="shield-fill" class="vital-fill shield"></div></div>
+              <b id="shield-text">50</b>
+            </div>
+            <div class="vital hp-vital">
+              <svg class="vital-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 3.6 12.6a5.4 5.4 0 0 1 7.7-7.6L12 6l.7-.9a5.4 5.4 0 0 1 7.7 7.6Z" /></svg>
+              <div class="vital-bar"><div id="hp-fill" class="vital-fill hp"></div></div>
+              <b id="hp-text">100</b>
+            </div>
+          </div>
+          <div id="weapon-panel" class="weapon-panel">
+            <span id="wp-mode" class="wp-mode">GUN</span>
+            <span id="wp-line" class="wp-line">Ranger rifle · ready</span>
+          </div>
+        </div>
+
+        <div class="hud-bottomright">
+          <div class="ammo-box">
+            <span id="ammo-text">30</span>
+            <small id="mag-text">/ 30</small>
+          </div>
+          <div class="weapon-slots">
+            <div id="slot-rifle" class="wslot active">
+              <span class="wslot-key">1</span>
+              <svg viewBox="0 0 48 24" aria-hidden="true"><path d="M3 11h24l3-4h6l1 4h8v4h-9l-2 5h-6l1-5H14l-4 5H4l4-6H3Z" /></svg>
+              <span class="wslot-name">Ranger</span>
+              <b id="slot-ammo">30</b>
+            </div>
+            <div id="slot-build" class="wslot">
+              <span class="wslot-key">2</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 3.5 20 9l-3 3-2-2-8.5 8.5L3 15 11.5 6.5l-2-2Z" /></svg>
+              <span class="wslot-name">Build</span>
+              <b id="slot-build-count">0</b>
+            </div>
+          </div>
+        </div>
+
+        <div id="build-bar" class="build-bar">
+          <div class="build-pieces">
+            <button class="piece active" data-kind="wall"><b>1</b>Wall</button>
+            <button class="piece" data-kind="floor"><b>2</b>Floor</button>
+            <button class="piece" data-kind="ramp"><b>3</b>Ramp</button>
+            <button class="piece" data-kind="roof"><b>4</b>Roof</button>
+          </div>
+          <div class="build-mats">
+            <button class="mat-btn active" data-mat="wood"><i class="mat-dot wood"></i>Wood</button>
+            <button class="mat-btn" data-mat="stone"><i class="mat-dot stone"></i>Stone</button>
+            <button class="mat-btn" data-mat="metal"><i class="mat-dot metal"></i>Metal</button>
+          </div>
+          <p id="build-hint" class="build-hint">Hold to build. E cuts a door, Shift+E a window.</p>
+        </div>
+
+        <div id="crosshair" class="crosshair"><i></i><i></i><i></i><i></i><span></span></div>
+        <div id="hitmarker" class="hitmarker hidden">+</div>
+        <div id="fire-flash" class="fire-flash"></div>
+        <div id="damage-vignette" class="vignette"></div>
+        <div id="storm-vignette" class="vignette storm"></div>
+
+        <div id="elim-banner" class="elim-banner hidden"><b>ELIMINATED</b><span id="elim-name"></span></div>
+        <div id="pickup-hint" class="pickup-hint hidden"></div>
+
+        <div id="spectate" class="spectate hidden">You are out. Watching the rest.</div>
+        <div id="scoreboard" class="scoreboard hidden">
+          <h3>Players</h3>
+          <ul id="score-list"></ul>
+        </div>
+        <div id="chat-box" class="chat">
+          <ul id="chat-log"></ul>
+          <input id="chat-input" maxlength="120" placeholder="Press T to chat" />
+        </div>
+
+        <!-- touch controls -->
+        <div id="touch-ui" class="touch-ui hidden">
+          <div id="stick" class="stick"><div id="stick-knob" class="knob"></div></div>
+          <button id="btn-fire" class="tbtn fire">FIRE</button>
+          <button id="btn-jump" class="tbtn jump">JUMP</button>
+          <button id="btn-build" class="tbtn build">BUILD</button>
+          <button id="btn-edit" class="tbtn edit">EDIT</button>
+          <button id="btn-crouch" class="tbtn crouch">CROUCH</button>
+          <button id="btn-reload" class="tbtn reload-t">RELOAD</button>
+          <div id="edit-bar" class="edit-bar hidden">
+            <button id="edit-door" class="tbtn small">DOOR</button>
+            <button id="edit-window" class="tbtn small">WINDOW</button>
+            <button id="edit-fix" class="tbtn small">FIX</button>
+          </div>
+        </div>
+
+        <div id="deploy" class="deploy">
+          <div class="deploy-card">
+            <h2>Ready to drop?</h2>
+            <p id="deploy-tip">Click to lock the mouse and play.</p>
+            <button id="btn-deploy" class="btn primary big">DROP IN</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ END ============ -->
+    <section id="screen-end" class="screen hidden">
+      <div class="end-wrap">
+        <div class="end-badge" id="end-badge">#1</div>
+        <h2 id="end-title" class="end-title">Victory Royale</h2>
+        <p id="end-sub" class="sub"></p>
+        <div class="end-stats">
+          <div><b id="end-kills">0</b><span>Eliminations</span></div>
+          <div><b id="end-place">1</b><span>Placement</span></div>
+          <div><b id="end-builds">0</b><span>Builds</span></div>
+        </div>
+        <div class="panel end-panel">
+          <ul id="end-list" class="players"></ul>
+          <div class="row">
+            <button id="btn-again" class="btn primary">Back to lobby</button>
+            <button id="btn-quit" class="btn ghost">Leave room</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MODALS ============ -->
+    <div id="modal-pause" class="overlay hidden">
+      <div class="panel modal">
+        <span class="modal-kicker">Match paused</span>
+        <h2>Paused</h2>
+        <p class="hint">The storm keeps moving while you are here.</p>
+        <div class="modal-actions">
+          <button id="btn-resume" class="btn primary wide">Resume</button>
+          <button id="btn-pause-settings" class="btn">Settings</button>
+          <button id="btn-pause-leave" class="btn ghost">Leave match</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-settings" class="overlay hidden">
+      <div class="panel modal settings">
+        <span class="modal-kicker">Options</span>
+        <h2>Settings</h2>
+        <label class="slider-row">
+          <span>Aim sensitivity <b id="sens-val">1.0</b></span>
+          <input id="sens-range" type="range" min="0.3" max="2" step="0.1" value="1" />
+        </label>
+        <label class="slider-row">
+          <span>Volume <b id="vol-val">65%</b></span>
+          <input id="vol-range" type="range" min="0" max="1" step="0.05" value="0.65" />
+        </label>
+        <label class="field small">
+          <span>Graphics</span>
+          <select id="quality-select">
+            <option value="auto">Auto</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+        <p class="hint">Graphics changes apply at the next match. Phones start on Low.</p>
+        <button id="btn-settings-close" class="btn primary wide">Done</button>
+      </div>
+    </div>
+
+    <div id="modal-help" class="overlay hidden">
+      <div class="panel modal help">
+        <span class="modal-kicker">How to play</span>
+        <h2>Last one standing</h2>
+        <div class="help-grid">
+          <div><b>Move</b><span>WASD or left stick</span></div>
+          <div><b>Aim</b><span>Mouse or drag right side</span></div>
+          <div><b>Shoot</b><span>Left click or FIRE</span></div>
+          <div><b>Build</b><span>Q / right click / BUILD</span></div>
+          <div><b>Pick piece</b><span>1-4 or build bar</span></div>
+          <div><b>Material</b><span>Z X V</span></div>
+          <div><b>Edit</b><span>E door · Shift+E window</span></div>
+          <div><b>Crouch</b><span>C</span></div>
+          <div><b>Reload</b><span>R</span></div>
+          <div><b>Scores</b><span>Tab</span></div>
+        </div>
+        <button id="btn-help-close" class="btn primary wide">Got it</button>
+      </div>
+    </div>
+
+    <div id="rotate" class="rotate-screen">
+      <div class="rotate-icon"></div>
+      <h2>Turn your phone sideways</h2>
+      <p>Last Fort plays in landscape.</p>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+    <script src="/bundle.js"></script>
+  </body>
+</html>

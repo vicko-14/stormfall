@@ -1,6 +1,6 @@
 'use strict';
 
-// Stormfall game server: rooms, matches, storm, building, bots.
+// Last Fort game server: rooms, matches, storm, building, bots.
 const http = require('http');
 const path = require('path');
 const os = require('os');
@@ -17,6 +17,12 @@ const MATCH_LIMIT_MS = 5 * 60 * 1000;
 const BOT_GRACE_MS = 5000;
 const REGEN_DELAY_MS = 7000;
 const REGEN_PER_SEC = 3;
+const PIECE_HEIGHT = { wall: 2.5, floor: 0.25, ramp: 2.5, roof: 0.25 };
+const MATERIAL_HP = { wood: 150, stone: 320, metal: 500 };
+const MAT_COST = 10;
+const START_MATS = { wood: 200, stone: 140, metal: 100 };
+const KINDS = ['wall', 'floor', 'ramp', 'roof'];
+const MATERIALS = ['wood', 'stone', 'metal'];
 
 const PHASES = [
   { wait: 12, from: 68, to: 44, time: 16 },
@@ -27,8 +33,8 @@ const PHASES = [
 ];
 
 const COLORS = [
-  '#ffd166', '#7ce0ff', '#ff8fab', '#9dff8a', '#c9a3ff', '#ffb37c',
-  '#ffffff', '#7b9dff', '#ffe0a3', '#8affd6', '#ff9c9c', '#b7ff6b',
+  '#ffcf3d', '#3fc8ff', '#ff6f8f', '#72e35f', '#b184ff', '#ff9633',
+  '#f1f6ff', '#5f86ff', '#ffd27a', '#41e8b0', '#ff8585', '#b9f24d',
 ];
 
 const app = express();
@@ -42,6 +48,36 @@ for (const file of ['index.html', 'style.css', 'bundle.js']) {
 /** @type {Map<string, any>} */
 const rooms = new Map();
 let structureSeq = 0;
+
+const DOWNLOADS = ['package.json', 'server.js', 'index.html', 'style.css', 'bundle.js'];
+
+app.get('/get', (req, res) => {
+  const rows = DOWNLOADS.map(
+    (file) => `<li><a href="/get/${file}" download>${file}<span>${file === 'bundle.js' ? '556 KB - required' : 'required'}</span></a></li>`
+  ).join('');
+  res.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Last Fort files</title>
+<style>
+body{margin:0;padding:24px;background:#0a0d16;color:#eaf0ff;font-family:system-ui,-apple-system,sans-serif;line-height:1.5}
+h1{font-size:22px;margin:0 0 4px}p{color:#94a2c4;font-size:14px;margin:0 0 18px}
+ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+a{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-radius:10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#7ce0ff;text-decoration:none;font-weight:600}
+a span{color:#94a2c4;font-size:11px;font-weight:400}
+ol li{color:#ffcf5c}
+</style></head><body>
+<h1>Last Fort files</h1>
+<p>Tap each file. It goes to your Downloads folder. Keep all five, flat, then upload them to GitHub together.</p>
+<ol style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px">${rows}</ol>
+<p style="margin-top:18px">Play the game: <a style="display:inline;padding:0;background:none;border:none" href="/">open</a></p>
+</body></html>`);
+});
+
+for (const file of DOWNLOADS) {
+  app.get(`/get/${file}`, (req, res) => {
+    res.download(path.join(ROOT, file), file);
+  });
+}
 
 const infoHandler = (req, res) => {
   const lan = [];
@@ -89,9 +125,11 @@ function makePlayer(id, name, bot) {
     yaw: 0,
     pitch: 0,
     hp: 100,
+    shield: 50,
     alive: true,
     kills: 0,
     wood: WOOD_START,
+    mats: { ...START_MATS },
     lastShot: 0,
     lastBuild: 0,
     lastDamageAt: 0,
@@ -159,9 +197,11 @@ function resetToLobby(room) {
       continue;
     }
     p.hp = 100;
+    p.shield = 50;
     p.alive = true;
     p.kills = 0;
     p.wood = WOOD_START;
+    p.mats = { ...START_MATS };
     p.ready = false;
     p.x = 0;
     p.y = 0;
@@ -201,7 +241,13 @@ function checkWin(room) {
 
 function damagePlayer(room, victim, amount, attacker) {
   if (!room.started || room.matchOver || !victim.alive) return;
-  victim.hp -= amount;
+  let left = amount;
+  if (victim.shield > 0) {
+    const absorbed = Math.min(victim.shield, left);
+    victim.shield -= absorbed;
+    left -= absorbed;
+  }
+  victim.hp -= left;
   victim.lastDamageAt = Date.now();
   if (victim.hp <= 0) {
     victim.hp = 0;
@@ -253,9 +299,11 @@ function startMatch(room) {
     p.yaw = sp.yaw;
     p.pitch = 0;
     p.hp = 100;
+    p.shield = 50;
     p.alive = true;
     p.kills = 0;
     p.wood = WOOD_START;
+    p.mats = { ...START_MATS };
     p.ready = false;
     p.lastShot = 0;
     p.lastBuild = 0;
@@ -320,49 +368,130 @@ function updateStorm(room, now) {
   }
 }
 
-function blockedByStructures(room, ox, oy, oz, dx, dy, dz, maxT) {
-  for (const st of room.structures) {
-    let minX = st.x - 1.25;
-    let maxX = st.x + 1.25;
-    let minZ = st.z - 1.25;
-    let maxZ = st.z + 1.25;
-    if (st.kind === 'wall') {
-      const rotated = Math.abs(Math.round(st.yaw / (Math.PI / 2))) % 2 === 1;
-      if (rotated) {
-        minX = st.x - 0.18;
-        maxX = st.x + 0.18;
-        minZ = st.z - 1.25;
-        maxZ = st.z + 1.25;
-      } else {
-        minX = st.x - 1.25;
-        maxX = st.x + 1.25;
-        minZ = st.z - 0.18;
-        maxZ = st.z + 0.18;
-      }
+function structureTop(st) {
+  return st.y + (PIECE_HEIGHT[st.kind] || 2.5);
+}
+
+// One piece can have several boxes (door gaps, window holes, ramp steps).
+function localBox(st, x0, x1, y0, y1, z0, z1) {
+  const c = Math.cos(st.yaw || 0);
+  const s = Math.sin(st.yaw || 0);
+  const xs = [];
+  const zs = [];
+  for (const x of [x0, x1]) {
+    for (const z of [z0, z1]) {
+      xs.push(st.x + x * c + z * s);
+      zs.push(st.z - x * s + z * c);
     }
-    const minY = st.kind === 'floor' ? st.y : st.y;
-    const maxY = st.kind === 'floor' ? st.y + 0.25 : st.y + 2.5;
-    let t0 = 0;
-    let t1 = maxT;
-    for (const [o, d, lo, hi] of [
-      [ox, dx, minX, maxX],
-      [oy, dy, minY, maxY],
-      [oz, dz, minZ, maxZ],
-    ]) {
-      if (Math.abs(d) < 1e-6) {
-        if (o < lo || o > hi) { t0 = 1; t1 = 0; break; }
-      } else {
-        let ta = (lo - o) / d;
-        let tb = (hi - o) / d;
-        if (ta > tb) [ta, tb] = [tb, ta];
-        t0 = Math.max(t0, ta);
-        t1 = Math.min(t1, tb);
-        if (t0 > t1) break;
-      }
-    }
-    if (t0 <= t1 && t0 <= maxT) return true;
   }
-  return false;
+  return {
+    minX: Math.min(...xs), maxX: Math.max(...xs),
+    minY: st.y + y0, maxY: st.y + y1,
+    minZ: Math.min(...zs), maxZ: Math.max(...zs),
+  };
+}
+
+function structBoxes(st) {
+  const t = 0.22;
+  if (st.kind === 'floor') return [localBox(st, -1.25, 1.25, 0, 0.25, -1.25, 1.25)];
+  if (st.kind === 'roof') return [localBox(st, -1.25, 1.25, 0, 0.25, -1.25, 1.25)];
+  if (st.kind === 'ramp') {
+    const boxes = [];
+    for (let i = 0; i < 5; i += 1) {
+      const z0 = 1.25 - (i + 1) * 0.5;
+      const z1 = 1.25 - i * 0.5;
+      boxes.push(localBox(st, -1.25, 1.25, 0, (i + 1) * 0.5, z0, z1));
+    }
+    return boxes;
+  }
+  if (st.kind !== 'wall') return [localBox(st, -1.25, 1.25, 0, 2.5, -t, t)];
+  if (!st.edit) return [localBox(st, -1.25, 1.25, 0, 2.5, -t, t)];
+  if (st.edit === 'door') {
+    return [
+      localBox(st, -1.25, -0.55, 0, 2.5, -t, t),
+      localBox(st, 0.55, 1.25, 0, 2.5, -t, t),
+      localBox(st, -0.55, 0.55, 2.0, 2.5, -t, t),
+    ];
+  }
+  return [
+    localBox(st, -1.25, 1.25, 0, 1.0, -t, t),
+    localBox(st, -1.25, 1.25, 1.9, 2.5, -t, t),
+    localBox(st, -1.25, -0.6, 1.0, 1.9, -t, t),
+    localBox(st, 0.6, 1.25, 1.0, 1.9, -t, t),
+  ];
+}
+
+function rayBox(ox, oy, oz, dx, dy, dz, b, maxT) {
+  let t0 = 0;
+  let t1 = maxT;
+  for (const [o, d, lo, hi] of [
+    [ox, dx, b.minX, b.maxX],
+    [oy, dy, b.minY, b.maxY],
+    [oz, dz, b.minZ, b.maxZ],
+  ]) {
+    if (Math.abs(d) < 1e-6) {
+      if (o < lo || o > hi) return null;
+    } else {
+      let ta = (lo - o) / d;
+      let tb = (hi - o) / d;
+      if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta);
+      t1 = Math.min(t1, tb);
+      if (t0 > t1) return null;
+    }
+  }
+  return t0;
+}
+
+function supportedSet(list) {
+  const supported = new Set();
+  const queue = [];
+  for (const st of list) {
+    if (st.y <= 0.06) {
+      supported.add(st.id);
+      queue.push(st);
+    }
+  }
+  const touches = (a, b) => {
+    const dy = Math.abs(b.y - a.y);
+    if (dy < 0.4) {
+      const dx = Math.abs(a.x - b.x);
+      const dz = Math.abs(a.z - b.z);
+      if (Math.abs(dx - GRID) < 0.35 && dz < 0.35) return true;
+      if (Math.abs(dz - GRID) < 0.35 && dx < 0.35) return true;
+    }
+    const top = structureTop(a);
+    return Math.abs(b.y - top) < 0.35 && Math.abs(a.x - b.x) < 1.3 && Math.abs(a.z - b.z) < 1.3;
+  };
+  while (queue.length) {
+    const a = queue.pop();
+    for (const b of list) {
+      if (supported.has(b.id)) continue;
+      if (touches(a, b)) {
+        supported.add(b.id);
+        queue.push(b);
+      }
+    }
+  }
+  return supported;
+}
+
+function dropUnsupported(room) {
+  if (!room.structures.length) return;
+  const supported = supportedSet(room.structures);
+  const falling = room.structures.filter((st) => !supported.has(st.id));
+  if (!falling.length) return;
+  room.structures = room.structures.filter((st) => supported.has(st.id));
+  io.to(room.code).emit('structures:fall', { ids: falling.map((st) => st.id) });
+}
+
+function damageStructure(room, st, amount) {
+  st.hp -= amount;
+  io.to(room.code).emit('structure:damage', { id: st.id, hp: Math.max(0, Math.round(st.hp)), maxHp: st.maxHp });
+  if (st.hp > 0) return;
+  room.structures = room.structures.filter((s) => s.id !== st.id);
+  io.to(room.code).emit('structure:destroy', { id: st.id });
+  dropUnsupported(room);
 }
 
 function raySphere(ox, oy, oz, dx, dy, dz, cx, cy, cz, radius) {
@@ -452,7 +581,9 @@ function broadcastSnapshot(room) {
       yaw: Math.round(p.yaw * 1000) / 1000,
       pitch: Math.round(p.pitch * 1000) / 1000,
       hp: Math.max(0, Math.round(p.hp)),
+      shield: Math.max(0, Math.round(p.shield)),
       wood: p.wood,
+      mats: p.mats,
       kills: p.kills,
       alive: p.alive,
     })),
@@ -584,14 +715,27 @@ io.on('connection', (socket) => {
       if (t === shooter || !t.alive) continue;
       const th = raySphere(ox, oy, oz, dx, dy, dz, t.x, t.y + 1.1, t.z, 0.85);
       if (th !== null && th < hitT && th < 220) {
-        if (!blockedByStructures(room, ox, oy, oz, dx, dy, dz, th)) {
-          hitT = th;
-          hitPlayer = t;
+        hitT = th;
+        hitPlayer = t;
+      }
+    }
+    let hitStruct = null;
+    let structT = Infinity;
+    for (const st of room.structures) {
+      for (const box of structBoxes(st)) {
+        const th = rayBox(ox, oy, oz, dx, dy, dz, box, 220);
+        if (th !== null && th < structT && th < hitT) {
+          structT = th;
+          hitStruct = st;
         }
       }
     }
-    const wallT = blockedByStructures(room, ox, oy, oz, dx, dy, dz, hitPlayer ? hitT : 220);
-    if (hitPlayer && !wallT) {
+    if (hitStruct) {
+      const scale = hitStruct.mat === 'metal' ? 0.42 : hitStruct.mat === 'stone' ? 0.62 : 1;
+      const dmg = (20 + Math.random() * 9) * scale;
+      damageStructure(room, hitStruct, dmg);
+      socket.emit('hit', { target: null, structure: true });
+    } else if (hitPlayer) {
       const dmg = 19 + Math.random() * 9;
       damagePlayer(room, hitPlayer, dmg, shooter);
       socket.emit('hit', { target: hitPlayer.id, damage: Math.round(dmg), killed: !hitPlayer.alive });
@@ -605,10 +749,11 @@ io.on('connection', (socket) => {
     if (!room || !room.started || room.matchOver) return;
     const p = room.players.get(socket.id);
     if (!p || !p.alive) return;
-    const kind = data?.kind;
-    if (!['wall', 'floor', 'stairs'].includes(kind)) return;
+    let kind = data?.kind === 'stairs' ? 'ramp' : data?.kind;
+    if (!KINDS.includes(kind)) return;
+    const mat = MATERIALS.includes(data?.mat) ? data.mat : 'wood';
     const now = Date.now();
-    if (now - p.lastBuild < 140) return;
+    if (now - p.lastBuild < 90) return;
     const pos = data?.pos;
     if (!pos) return;
     let x = Number(pos.x), y = Number(pos.y), z = Number(pos.z);
@@ -617,24 +762,49 @@ io.on('connection', (socket) => {
     y = Math.round(y / GRID) * GRID;
     z = Math.round(z / GRID) * GRID;
     if (Math.hypot(x - p.x, z - p.z) > 10) return;
-    if (Math.abs(y - p.y) > 8) return;
-    if (p.wood < BUILD_COST) {
-      socket.emit('toast', { message: 'No wood left.' });
+    if (Math.abs(y - p.y) > 6) return;
+    if ((p.mats?.[mat] || 0) < MAT_COST) {
+      socket.emit('toast', { message: `No ${mat} left.` });
       return;
     }
-    if (room.structures.length > 500) return;
+    if (room.structures.length > 600) {
+      socket.emit('toast', { message: 'Too many builds here. Break some first.' });
+      return;
+    }
     const yawRaw = Number(data?.yaw) || 0;
     const yaw = (Math.round(yawRaw / (Math.PI / 2)) * Math.PI) / 2;
     const duplicate = room.structures.some(
       (s) => s.kind === kind && Math.abs(s.x - x) < 0.1 && Math.abs(s.y - y) < 0.1 && Math.abs(s.z - z) < 0.1
     );
     if (duplicate) return;
-    p.wood -= BUILD_COST;
-    p.lastBuild = now;
     structureSeq += 1;
-    const st = { id: structureSeq, kind, x, y, z, yaw };
+    const st = {
+      id: structureSeq, kind, x, y, z, yaw, mat, edit: null,
+      hp: MATERIAL_HP[mat], maxHp: MATERIAL_HP[mat], owner: p.id,
+    };
+    const supported = supportedSet([...room.structures, st]);
+    if (!supported.has(st.id)) {
+      socket.emit('toast', { message: 'That piece needs support.' });
+      return;
+    }
+    p.mats[mat] -= MAT_COST;
+    p.wood = p.mats.wood;
+    p.lastBuild = now;
     room.structures.push(st);
     io.to(room.code).emit('structure', st);
+  });
+
+  socket.on('game:edit', (data) => {
+    const room = rooms.get(socket.data.code);
+    if (!room || !room.started || room.matchOver) return;
+    const p = room.players.get(socket.id);
+    if (!p || !p.alive) return;
+    const st = room.structures.find((s) => s.id === data?.id);
+    if (!st || st.kind !== 'wall') return;
+    const edit = data?.edit === 'door' || data?.edit === 'window' ? data.edit : null;
+    if (Math.hypot(st.x - p.x, st.z - p.z) > 9) return;
+    st.edit = edit;
+    io.to(room.code).emit('structure:edit', { id: st.id, edit });
   });
 
   socket.on('chat', (data) => {
@@ -703,6 +873,6 @@ server.listen(PORT, '0.0.0.0', () => {
       if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
     }
   }
-  console.log(`Stormfall server on http://localhost:${PORT}`);
+  console.log(`Last Fort server on http://localhost:${PORT}`);
   for (const ip of ips) console.log(`  LAN: http://${ip}:${PORT}`);
 });
